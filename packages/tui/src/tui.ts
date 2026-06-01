@@ -33,6 +33,28 @@ function extractKittyImageIds(line: string): number[] {
 	return [];
 }
 
+function extractKittyImageCellSize(line: string): { columns: number; rows: number } {
+	const sequenceStart = line.indexOf(KITTY_SEQUENCE_PREFIX);
+	if (sequenceStart === -1) return { columns: 0, rows: 1 };
+
+	const paramsStart = sequenceStart + KITTY_SEQUENCE_PREFIX.length;
+	const paramsEnd = line.indexOf(";", paramsStart);
+	if (paramsEnd === -1) return { columns: 0, rows: 1 };
+
+	let columns = 0;
+	let rows = 1;
+	const params = line.slice(paramsStart, paramsEnd);
+	for (const param of params.split(",")) {
+		const [key, value] = param.split("=", 2);
+		if (value === undefined) continue;
+		const parsed = Number(value);
+		if (!Number.isInteger(parsed) || parsed <= 0) continue;
+		if (key === "c") columns = parsed;
+		if (key === "r") rows = parsed;
+	}
+	return { columns, rows };
+}
+
 /**
  * Component interface - all components must implement this
  */
@@ -1172,11 +1194,22 @@ export class TUI extends Container {
 		// Only render changed lines (firstChanged to lastChanged), not all lines to end
 		// This reduces flicker when only a single line changes (e.g., spinner animation)
 		const renderEnd = Math.min(lastChanged, newLines.length - 1);
+		let suppressLineClearUntil = -1;
+		let suppressedImageColumns = 0;
 		for (let i = firstChanged; i <= renderEnd; i++) {
 			if (i > firstChanged) buffer += "\r\n";
-			buffer += "\x1b[2K"; // Clear current line
 			const line = newLines[i];
 			const isImage = isImageLine(line);
+			if (i > suppressLineClearUntil) {
+				buffer += "\x1b[2K"; // Clear current line
+			} else if (!isImage && suppressedImageColumns < width) {
+				buffer += `\x1b[${suppressedImageColumns + 1}G${" ".repeat(width - suppressedImageColumns)}\r`;
+			}
+			if (isImage) {
+				const imageSize = extractKittyImageCellSize(line);
+				suppressedImageColumns = imageSize.columns;
+				suppressLineClearUntil = Math.max(suppressLineClearUntil, i + imageSize.rows - 1);
+			}
 			if (!isImage && visibleWidth(line) > width) {
 				// Log all lines to crash file for debugging
 				const crashLogPath = path.join(os.homedir(), ".pi", "agent", "pi-crash.log");

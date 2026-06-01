@@ -92,6 +92,33 @@ describe("TUI Kitty image cleanup", () => {
 		tui.stop();
 	});
 
+	it("does not clear reserved rows after drawing a Kitty image", async () => {
+		const terminal = new LoggingVirtualTerminal(40, 10);
+		const tui = new TUI(terminal);
+		const component = new TestComponent();
+		tui.addChild(component);
+
+		component.lines = ["before"];
+		tui.start();
+		await terminal.waitForRender();
+		terminal.clearWrites();
+
+		const image = encodeKitty("AAAA", { columns: 2, rows: 2, imageId: 99, moveCursor: false });
+		component.lines = [image, ""];
+		tui.requestRender();
+		await terminal.waitForRender();
+
+		const writes = terminal.getWrites();
+		const drawIndex = writes.indexOf(image);
+		assert.ok(drawIndex >= 0, "image should be drawn");
+		assert.ok(
+			!writes.slice(drawIndex + image.length).startsWith("\r\n\x1b[2K"),
+			"reserved image row should not be cleared after drawing",
+		);
+
+		tui.stop();
+	});
+
 	it("redraws image lines when an earlier reserved image row changes", async () => {
 		const terminal = new LoggingVirtualTerminal(40, 10);
 		const tui = new TUI(terminal);
